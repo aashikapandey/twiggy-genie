@@ -29,7 +29,7 @@ export function GroupPage({ code }: { code: string }) {
     try { setView(await api("POST", `/group/${code}/items`, { friend: name, dish_id, quantity, mode, diet, allergens })); setNote(mode === "add" ? `Added ${view!.dishes.find((d) => d.dish_id === dish_id)?.name ?? "it"} to the bill.` : "Removed."); } catch (e) { setNote((e as Error).message); }
   };
 
-  if (error) return <main className="group"><p className="wordmark">Twiggy Genie</p><h1>This link has ended</h1><p>{error}</p></main>;
+  if (error) return <main className="group"><p className="wordmark">Twiggy Genie</p><h1>{/placed this order/.test(error) ? "The order is placed" : "This link has ended"}</h1><p>{error}</p></main>;
   if (!view) return <p className="loading">Opening the menu…</p>;
   return (
     <main className="group">

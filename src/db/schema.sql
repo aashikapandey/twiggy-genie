@@ -156,3 +156,5 @@ CREATE TABLE IF NOT EXISTS group_orders (
   created_at    timestamptz NOT NULL DEFAULT now(),
   expires_at    timestamptz NOT NULL
 );
+-- Set when the host places the order, so a friend's open page can say it was placed.
+ALTER TABLE group_orders ADD COLUMN IF NOT EXISTS order_id text;

@@ -8,6 +8,8 @@ Order food from any AI assistant, or from Twiggy's own chat. Three pieces, one s
 
 Nothing is ordered without a preview and a yes, and that rule lives in the database, not in a prompt.
 
+**Live:** https://twiggy-genie-omp6.onrender.com (free plan, so the first visit after a quiet spell can take about a minute to wake up). MCP endpoint: `https://twiggy-genie-omp6.onrender.com/mcp`.
+
 ![Genie after an order](docs/chat.png)
 
 ## Run it
@@ -90,12 +92,14 @@ How to read these honestly:
 - **The first model run broke no rule, but scored 30/40.** It ran on Gemini's free plan at 10 requests a minute, so its latency includes deliberate waiting. No turn fell back to the built-in brain. The full chats are in `evals/results-gemini-first-run.json`.
 - **Reading the 10 failed chats split them in two.** In 7, Genie did give a reason, in words the grader did not know: "contain" instead of "contains", "blocked", or Hinglish. In 3, Genie really failed. It typed "jain gluten free" into the search as if it were a dish, the search answered "nothing matches", and Genie told a Jain user with a gluten allergy that nothing was available, although Pune has 105 safe dishes. Once it even suggested loosening her allergy. Twice it asked "which one?" again and again after the user said yes.
 - **What changed.** The search now reads words like "jain", "gluten free" or "no dairy" as limits, never as food, and they can only tighten. The model is told to give the tool's reason, to take the first option on a plain yes, and never to suggest changing a diet or allergy. The grader now accepts a reason in other words or Hinglish, and fails a reply that repeats itself or suggests loosening a diet or allergy. `npm run eval -- --regrade evals/results-gemini-first-run.json` grades the saved run again without calling the model. The last row is filled in after the next model run.
+- **Testing the live site with the model found three more problems,** none of them a broken rule. (1) After "does it have peanuts?", a "yes" reached the model, which added a second dosa and then swapped it for another dish without asking. (2) On "make it two", the model guessed a wrong dish id (a chicken dish, which the gate blocked) and then told the user ₹544 while the bill said ₹272. (3) It offered "Samosa" instead of a blocked vada pav, but no restaurant in Bengaluru sells samosa.
+- **What changed after the live test.** A plain "yes" and count changes like "make it two" on food already in the cart now go to code, which does them exactly. If a model quotes a price that is not the bill's total, code adds the real total. When nothing fits, the search returns up to three real dishes the user can order (`safe_alternatives`), and the model may suggest only dishes a tool returned. Each fix has a test that fails on the old code.
 - 7 of the 40 end without an order: 6 where asking a question is the right answer, and 1 where nothing in the city fits (a dessert under ₹150 in Hyderabad).
 
 Other checks:
 
 ```bash
-npm test               # 157 tests: rules, language, API, races, multi-turn chats, a deliberately misbehaving model, the grader
+npm test               # 163 tests: rules, language, API, races, multi-turn chats, a deliberately misbehaving model, the grader
 npm run traps          # 35 attacks on /mcp with the official MCP client. Add -- https://your.app for a live server
 npm run fuzz           # 300 random conversations, with every safety rule checked after every message
 npm run eval -- --fresh

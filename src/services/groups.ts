@@ -26,7 +26,7 @@ export async function openGroup(db: Db, host: User, restaurantId?: string): Prom
   const { restaurant } = await menu(db, host, { restaurant_id: rid });
   if (!restaurant.is_open || !restaurant.delivers_to_you) throw new TwiggyError("RESTAURANT_CLOSED", `${restaurant.name} cannot take this order now.`);
   // Tapping "Order with friends" again must not break the link that was already sent.
-  const [live] = await db.query<{ code: string }>("SELECT code FROM group_orders WHERE user_id = $1 AND restaurant_id = $2 AND expires_at > now()", [host.id, rid]);
+  const [live] = await db.query<{ code: string }>("SELECT code FROM group_orders WHERE user_id = $1 AND restaurant_id = $2 AND expires_at > now() AND order_id IS NULL", [host.id, rid]);
   if (live) return { code: live.code, restaurant_id: rid };
   await db.query("DELETE FROM group_orders WHERE user_id = $1", [host.id]);
   const code = newCode();
@@ -36,13 +36,15 @@ export async function openGroup(db: Db, host: User, restaurantId?: string): Prom
 
 // Finds the host from the code in the link, if the link has not expired.
 async function findGroup(db: Db, code: string): Promise<{ host: User; restaurant_id: string }> {
-  const [row] = await db.query<User & { restaurant_id: string }>(
-    `SELECT u.id, u.email, u.name, u.kind, u.city, u.address, u.lat, u.lng, u.diet, u.allergens, u.budget, g.restaurant_id
+  const [row] = await db.query<User & { restaurant_id: string; order_id: string | null }>(
+    `SELECT u.id, u.email, u.name, u.kind, u.city, u.address, u.lat, u.lng, u.diet, u.allergens, u.budget, g.restaurant_id, g.order_id
      FROM group_orders g JOIN users u ON u.id = g.user_id WHERE g.code = $1 AND g.expires_at > now()`,
     [code.toUpperCase()],
   );
   if (!row) throw new TwiggyError("NOT_FOUND", "This group order has ended or the link is wrong. Ask your friend for a new link.");
-  const { restaurant_id, ...host } = row;
+  const { restaurant_id, order_id, ...host } = row;
+  // Found in live testing: a friend's page went from the bill straight to "link ended". Now it says why.
+  if (order_id) throw new TwiggyError("CONFLICT", `${host.name} placed this order (${order_id}), with everything on the bill. Nothing more can be added.`);
   return { host, restaurant_id };
 }
 

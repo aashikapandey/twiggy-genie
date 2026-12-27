@@ -110,7 +110,8 @@ export async function placeOrder(db: Db, user: User, confirmationId: string) {
     }
     await t.query("INSERT INTO order_events (order_id, status) VALUES ($1, 'PLACED')", [orderId]);
     await resetCart(t, user.id);
-    await t.query("DELETE FROM group_orders WHERE user_id = $1", [user.id]);
+    // The group link stays, marked as placed, so a friend's open page can say so instead of "link ended".
+    await t.query("UPDATE group_orders SET order_id = $2 WHERE user_id = $1 AND order_id IS NULL", [user.id, orderId]);
     return { orderId };
   });
   if ("error" in result) throw result.error;

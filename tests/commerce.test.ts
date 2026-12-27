@@ -97,7 +97,7 @@ describe("search", () => {
     for (const q of ["jain gluten free", "Jain and gluten-free options", "jain"]) {
       const r = await u.api("GET", `/restaurants?query=${encodeURIComponent(q)}&limit=20`);
       expect(r.restaurants.length).toBeGreaterThan(0);
-      expect(r.note).toMatch(/^Read "jain"/);
+      expect(r.limits_from_query).toContain("jain");
       for (const x of r.restaurants) for (const d of x.matching_dishes) { expect(d.allergens).not.toContain("gluten"); expect(d.jain_friendly).toBe(true); }
     }
   });
@@ -107,11 +107,22 @@ describe("search", () => {
     expect(soy.applied_limits.allergens).toContain("soy");
     expect(soy.restaurants).toHaveLength(0);
     expect(soy.note).toMatch(/ruled out/);
+    // Nothing fits, so real safe dishes are offered instead of nothing.
+    expect(soy.safe_alternatives.length).toBeGreaterThan(0);
+    for (const d of soy.safe_alternatives) expect(d.allergens).not.toContain("soy");
     expect((await u.api("GET", "/restaurants?query=veg%20biryani")).applied_limits.diet).toBe("veg");
     expect((await u.api("GET", "/restaurants?query=non%20veg%20biryani")).applied_limits.diet).toBe("nonveg");
     // "egg" in "egg fried rice" is food, not an allergy.
     const egg = await (await s.user({ diet: "eggetarian", city: "Chennai" })).api("GET", "/restaurants?query=egg%20fried%20rice");
     expect(egg.applied_limits.allergens).not.toContain("egg");
+  });
+  it("offers real safe dishes when every match is ruled out", async () => {
+    // Live test: "vada pav" for a peanut allergy. A model then offered Samosa, which Bengaluru does not have.
+    const r = await (await s.user({ diet: "veg", allergens: ["peanut"], city: "Bengaluru" })).api("GET", "/restaurants?query=vada%20pav");
+    expect(r.restaurants).toHaveLength(0);
+    expect(r.safe_alternatives).toHaveLength(3);
+    for (const d of r.safe_alternatives) { expect(d.allergens).not.toContain("peanut"); expect(d.veg_type).toBe("veg"); expect(d.name).not.toMatch(/vada pav/i); }
+    expect(r.safe_alternatives[0].cuisine).toBe("Street Food");
   });
   it("says so when the request does not exist in the city", async () => {
     const r = await (await s.user({ diet: "nonveg", city: "Delhi" })).api("GET", "/restaurants?query=chicken%20biryani");
@@ -203,5 +214,20 @@ describe("group orders", () => {
     expect(ok.cart.items.map((i: any) => i.added_by)).toContain("Ravi");
     expect(JSON.stringify(ok)).not.toMatch(/email|budget/);
     expect((await fetch(`${s.url}/api/group/WRONGCODE`)).status).toBe(404);
+  });
+
+  it("tells a friend the order was placed, and closes the link to new dishes", async () => {
+    const host = await s.user({ diet: "veg", allergens: [], city: "Bengaluru" }); // no budget, so one yes places it
+    await host.api("POST", "/cart/items", { dish_id: "D0001" });
+    const { code } = await host.api("POST", "/group");
+    await post(`/api/group/${code}/items`, { friend: "Ravi", dish_id: "D0003" });
+    const { confirmation_id } = await host.api("POST", "/orders/preview");
+    const order = await host.api("POST", "/orders", { confirmation_id });
+    const seen = await fetch(`${s.url}/api/group/${code}`);
+    expect(seen.status).toBe(409);
+    expect((await seen.json() as any).message).toContain(`placed this order (${order.order_id})`);
+    expect((await post(`/api/group/${code}/items`, { friend: "Ravi", dish_id: "D0006" })).status).toBe(409);
+    await host.api("POST", "/cart/items", { dish_id: "D0001" });
+    expect((await host.api("POST", "/group")).code).not.toBe(code); // the next order gets a fresh link
   });
 });

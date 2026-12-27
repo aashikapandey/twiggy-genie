@@ -96,6 +96,9 @@ export const outputs = {
     total_matching_dishes: z.number(),
     blocked_for_you: z.array(z.object({ name: z.string(), cuisine: z.string(), reason: z.string() })).describe("Matches left out because of diet or allergies"),
     applied_limits: limits,
+    limits_from_query: z.array(z.string()).describe("Words in the query that were read as diet or allergy limits, not as food"),
+    safe_alternatives: z.array(dish.extend({ restaurant_id: z.string(), restaurant_name: z.string(), cuisine: z.string() }))
+      .describe("Only when nothing fits: real dishes this user can order. Offer these, never a dish you made up."),
   },
   get_menu: {
     restaurant, note: z.string(), dishes: z.array(dish).describe("Only dishes this user can order"),

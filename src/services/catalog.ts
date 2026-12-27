@@ -237,13 +237,23 @@ export async function search(db: Db, user: User, input: SearchInput) {
     return !b;
   });
   // Step 4: apply the limits and sort.
-  const fits = safe
-    .filter((h) => input.max_price === undefined || h.d.price <= input.max_price)
-    .filter((h) => input.min_rating === undefined || h.r.rating >= input.min_rating)
-    .filter((h) => input.max_eta_minutes === undefined || h.eta <= input.max_eta_minutes)
-    .filter((h) => input.min_spice === undefined || h.d.spice_level >= input.min_spice)
-    .filter((h) => input.max_spice === undefined || h.d.spice_level <= input.max_spice)
-    .sort(SORTERS[input.sort_by ?? "best"]);
+  const withinLimits = (h: Hit) =>
+    (input.max_price === undefined || h.d.price <= input.max_price) && (input.min_rating === undefined || h.r.rating >= input.min_rating) &&
+    (input.max_eta_minutes === undefined || h.eta <= input.max_eta_minutes) &&
+    (input.min_spice === undefined || h.d.spice_level >= input.min_spice) && (input.max_spice === undefined || h.d.spice_level <= input.max_spice);
+  const fits = safe.filter(withinLimits).sort(SORTERS[input.sort_by ?? "best"]);
+
+  // Nothing to offer: list up to three real dishes this user can order, from the asked-for cuisine first, so a
+  // model never has to invent one. On the live site a model offered "Samosa", which no place in Bengaluru sells.
+  const wantedCuisines = new Set([...blocked.values()].map((b) => b.cuisine).concat(input.cuisine ? [input.cuisine] : []));
+  const seen = new Set<string>();
+  const alternatives = fits.length ? [] : dishes
+    .map((d) => { const r = byId.get(d.restaurant_id)!; const eta = d.prep_minutes + travelMinutes(distanceKm(user, r)); return { r, d, eta, score: score({ r, d, eta }, limits) }; })
+    .filter((h) => acceptsOrders(h.r) && !checkDish(h.d, limits) && !disliked(h.d.name, input.exclude_words) && withinLimits(h))
+    .sort((a, b) => Number(wantedCuisines.has(b.r.cuisine)) - Number(wantedCuisines.has(a.r.cuisine)) || b.score - a.score)
+    .filter((h) => !seen.has(plainName(h.d.name)) && seen.add(plainName(h.d.name)))
+    .slice(0, 3)
+    .map((h) => ({ restaurant_id: h.r.id, restaurant_name: h.r.name, cuisine: h.r.cuisine, ...dishView(h.d, h.eta - h.d.prep_minutes) }));
 
   // Put the dishes back under their restaurants for the answer.
   const grouped = new Map<string, Hit[]>();
@@ -255,13 +265,14 @@ export async function search(db: Db, user: User, input: SearchInput) {
 
   return {
     match: restaurants.length ? match : ("none" as const),
-    note: (fromQuery.lifted.length ? `Read ${fromQuery.lifted.map((w) => `"${w}"`).join(", ")} as the user's limits, not as food. ` : "") +
-      explain({ named: named.hits, input, terms, match, found, open, safe, fits, all, user, blocked }),
+    note: explain({ named: named.hits, input, terms, match, found, open, safe, fits, all, user, blocked }),
     restaurants,
     total_matching_dishes: fits.length,
     // Dishes that fit the diet but hit an allergy come first: they are the ones the user really meant.
     blocked_for_you: [...blocked].sort((a, b) => Number(b[1].close) - Number(a[1].close)).slice(0, 5).map(([name, { reason, cuisine }]) => ({ name, cuisine, reason })),
     applied_limits: limits,
+    limits_from_query: fromQuery.lifted,
+    safe_alternatives: alternatives,
   };
 }
 export type SearchResult = Awaited<ReturnType<typeof search>>;

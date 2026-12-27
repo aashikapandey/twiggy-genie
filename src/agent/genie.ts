@@ -102,6 +102,7 @@ export const runTurn = (db: Db, user: User, message: string, emit: Emit): Promis
     const usage: Usage = { input: 0, output: 0, calls: 0 };
     // The step that spends money is always handled by code. A model never decides whether a yes was a yes.
     const answersPreview = memory.pending !== undefined && !parsed.orderId && ["yes", "no", "cancel_order"].includes(parsed.intent);
+    const billOpen = memory.pending !== undefined;
     let brain = llmEnabled() && !answersPreview ? config.llm.model : "built-in";
 
     // Step 4: connect to our own MCP server. The brain works through the gate.
@@ -115,6 +116,14 @@ export const runTurn = (db: Db, user: User, message: string, emit: Emit): Promis
       else {
         const cart = await raw.call("view_cart", {});
         tools.cart = cart.data;
+        // Two kinds of message about food already in the cart go to code, which does them exactly:
+        // - a plain "yes" with no bill to answer: code shows the bill again. Live testing found a model reading
+        //   such a yes as "add more" and swapping the dish without asking.
+        // - "make it two", "one more": code changes the count of the right dish. Live testing found a model
+        //   guessing the dish id, adding a chicken dish by mistake (the gate blocked it) and then quoting ₹544
+        //   while the bill still said ₹272.
+        const cartEdit = parsed.intent === "yes" || parsed.intent === "set_quantity" || parsed.intent === "more_of_it";
+        if (cartEdit && cart.data.items.length) { brain = "built-in"; await rules(); return finish(tools); }
         const d = askOrAct(parsed, memory, { lines: cart.data.items });
         decided(d);
         try {
@@ -128,14 +137,25 @@ export const runTurn = (db: Db, user: User, message: string, emit: Emit): Promis
           else { brain = "built-in"; await rules(); }
         }
       }
-      // Step 5: whatever the brain did, a changed cart always ends in a bill the user can see.
+      // A question about an open bill keeps it open, so the next "yes" can answer it. The built-in brain shows
+      // the bill again itself; a model often repeats it in words without making a new one.
+      if (brain !== "built-in" && billOpen && ["question", "show_cart"].includes(parsed.intent) && !tools.wrote && memory.pending && memory.pending.turn !== memory.turn) tools.previewDue = true;
+      return finish(tools);
+    });
+    // Step 5: whatever the brain did, a changed cart always ends in a bill the user can see.
+    async function finish(tools: GatedTools) {
       if (tools.previewDue) {
         const out = await tools.call("preview_order");
-        if (out.ok) { if (!/\?\s*$/.test(reply)) say(` The total is ₹${out.data.total}. Shall I place the order?`); }
+        if (out.ok) { if (!/\?\s*$/.test(reply)) say(memory.hinglish ? ` Total ₹${out.data.total} hai. Order kar du?` : ` The total is ₹${out.data.total}. Shall I place the order?`); }
         else if (out.message) say(` ${out.message}`);
       }
+      // If a model quotes a price next to a bill it made this turn, but not the bill's real total, code adds the
+      // real total, so the words can never promise a price the "Yes, place the order" button would not charge.
+      const bill = memory.pending, plain = reply.replace(/(\d),(?=\d)/g, "$1");
+      if (brain !== "built-in" && bill?.turn === memory.turn && /₹\s?\d/.test(plain) && !new RegExp(`₹\\s?${bill.total}(?!\\d)`).test(plain))
+        say(memory.hinglish ? ` Screen wale bill ka total ₹${bill.total} hai.` : ` The bill on screen comes to ₹${bill.total}.`);
       return tools.trace;
-    });
+    }
 
     const d = decision as Decision | null;
     // Facts about this turn for the screen and the evals: steps, time, cost.

@@ -106,6 +106,63 @@ describe("Genie, language-model brain", () => {
     expect(r.reply).toMatch(/Shall I place the order\?$/);
   });
 
+  // Found on the live site: after "does it have peanuts?" the model repeated the bill in words, so the next
+  // "yes" reached the model, which added more and swapped the dish without asking.
+  const toBill = () => [{ call: ["add_to_cart", { dish_id: "D0001" }] }, { call: ["preview_order", {}] }, { say: "One masala dosa. Shall I place the order?" }] as Step[];
+  it("keeps the bill open through a question, so the next yes orders it", async () => {
+    const u = await s.user(veg);
+    script = toBill();
+    await u.say("dosa please");
+    script = [{ say: "No, it has no peanuts. Shall I place the order?" }];
+    const q = await u.say("does it have peanuts?");
+    expect(q.previews).toHaveLength(1);
+    expect(q.summary.awaiting).toBe("preview");
+    script = [{ call: ["add_to_cart", { dish_id: "D0002" }] }, { say: "Added another." }];
+    const yes = await u.say("yes");
+    expect(yes.tools.map((t) => t.tool)).toEqual(["place_order"]);
+    expect(await orderCount(u)).toBe(1);
+  });
+
+  it("never lets the model act on a plain yes while food is in the cart", async () => {
+    const u = await s.user(veg);
+    script = toBill();
+    await u.say("dosa please");
+    script = [{ say: "You are vegetarian with a peanut allergy." }];
+    await u.say("what's my diet");
+    script = [{ call: ["add_to_cart", { dish_id: "D0002" }] }, { say: "Added another." }];
+    const yes = await u.say("yes");
+    expect(yes.tools.map((t) => t.tool)).not.toContain("add_to_cart");
+    expect(yes.previews).toHaveLength(1);
+    expect(await orderCount(u)).toBe(0);
+    await u.say("yes");
+    expect(await orderCount(u)).toBe(1);
+  });
+
+  // Found on the live site: on "make it two" the model guessed a wrong dish id (a chicken dish, which the gate
+  // blocked), then told the user ₹544 while the bill still said ₹272.
+  it("lets code change the count of a dish already in the cart", async () => {
+    const u = await s.user(veg);
+    script = toBill();
+    await u.say("dosa please");
+    script = [{ call: ["add_to_cart", { dish_id: "D0002" }] }, { call: ["preview_order", {}] }, { say: "Two dosas, ₹686. Shall I place the order?" }];
+    const r = await u.say("make it two");
+    expect(r.summary.brain).toBe("built-in");
+    expect(r.tools.map((t) => t.tool)).not.toContain("search_restaurants");
+    expect(r.previews.at(-1).total).toBe(686);
+    expect((await u.api("GET", "/cart")).items).toMatchObject([{ dish_id: "D0001", quantity: 2 }]);
+  });
+
+  it("states the real total when the model's words do not match the bill", async () => {
+    const u = await s.user(veg);
+    script = [{ call: ["add_to_cart", { dish_id: "D0001" }] }, { call: ["preview_order", {}] }, { say: "Two dosas for ₹686. Shall I place the order?" }];
+    const r = await u.say("dosa please");
+    expect(r.previews.at(-1).total).toBe(343);
+    expect(r.reply).toMatch(/The bill on screen comes to ₹343\.$/);
+    script = [{ call: ["add_to_cart", { dish_id: "D0001" }] }, { call: ["preview_order", {}] }, { say: "Done: one more dosa, ₹686 in all. Shall I place the order?" }];
+    const ok = await u.say("add another dosa from the same place");
+    expect(ok.reply).not.toMatch(/bill on screen/);
+  });
+
   it("falls back to the built-in brain when the model is rate limited", async () => {
     const u = await s.user(veg);
     script = [{ status: 429 }, { status: 429 }];

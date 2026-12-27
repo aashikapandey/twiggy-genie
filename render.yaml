@@ -1,0 +1,20 @@
+# One-click deploy on Render: New > Blueprint > pick this repo.
+# Create a free Postgres at neon.tech first and paste its URL when Render asks for DATABASE_URL.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    region: singapore # closest to India. Pick the Singapore region at Neon too.
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: TRUST_PROXY # Render has more than one proxy in front of the app
+        value: "3"
+      - key: LLM_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: LLM_API_KEY
+        sync: false

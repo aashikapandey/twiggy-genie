@@ -1,0 +1,49 @@
+{
+  "name": "twiggy-genie",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Order food from any AI assistant over MCP: commerce API, MCP server and the Genie web agent",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
+    "dev:web": "vite web",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs && vite build web",
+    "start": "node --env-file-if-exists=.env dist/server.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json",
+    "test": "vitest run",
+    "eval": "tsx --env-file-if-exists=.env scripts/eval.ts",
+    "check:ai": "tsx --env-file-if-exists=.env scripts/check-ai.ts",
+    "traps": "tsx scripts/traps.ts",
+    "fuzz": "tsx scripts/fuzz.ts",
+    "talk": "tsx --env-file-if-exists=.env scripts/talk.ts",
+    "data:check": "tsx scripts/check-data.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource/baloo-2": "^5.3.1",
+    "@fontsource/hind": "^5.3.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
